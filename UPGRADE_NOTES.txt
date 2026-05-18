@@ -1,0 +1,100 @@
+BayanihanHub v3 — Upgrade Notes
+================================
+
+WHAT CHANGED FROM v2
+---------------------
+
+1. DATABASE (init_db.sql)
+   - `role` column: was user/admin → now resident/donor/admin
+   - Added: verification_status (pending/approved/rejected)
+   - Added: face_encoding (TEXT, for future face-match storage)
+   - Added: otp_code, otp_expiry (replaces email_otp/email_otp_expires)
+   - Removed: id_verified (replaced by verification_status)
+   - Default admin: admin@gmail.com / Admin.123
+
+2. REGISTRATION (register.php)
+   - Step 1 now has Account Type selector (Resident vs Donor cards)
+   - Donors: 2-step flow (info → OTP → done, auto-approved)
+   - Residents: 4-step flow (info → OTP → ID upload → live face capture)
+   - OTP expires in 5 minutes (was 15 minutes)
+   - Resend OTP has 30-second cooldown
+   - Live face capture ONLY — file upload option removed
+   - Residents locked to Barangay Sta. Lucia only
+
+3. LOGIN (login.php)
+   - Admin hint updated to admin@gmail.com / Admin.123
+   - Blocks unverified emails from logging in
+
+4. CONFIG (config.php)
+   - Added: is_resident(), is_admin(), current_role(), require_resident()
+   - Added: generate_otp(), send_otp_email() helpers
+
+5. DASHBOARD (dashboard.php)
+   - Role-aware UI: donors see donate CTA, residents see campaigns
+   - Pending verification banner for residents awaiting approval
+   - Session auto-refreshed from DB on each page load
+
+6. CAMPAIGNS (campaigns.php)
+   - Queries updated to use verification_status
+   - "New Campaign" button only shown to approved residents
+   - Donate form blocked if viewing your own campaign
+
+7. DONATE (donate.php)
+   - Validates campaign owner is an approved resident
+   - Prevents self-donation
+
+8. CREATE CAMPAIGN (create_campaign.php)
+   - Blocked for donors (redirects with error)
+   - Blocked for unverified/pending/rejected residents
+
+9. ADMIN
+   - admin/pending.php: Updated stats, links to Users page, shows verification badges
+   - admin/review.php: Shows face photo, ID doc, verification_status, barangay
+   - admin/users.php: NEW — full user management (approve/reject/delete)
+
+10. UI/UX
+    - Nav shows role badge (🏠 Resident / 💚 Donor / 🔐 Admin)
+    - style.css extended with nav-role-badge, role-option, btn-danger, etc.
+
+DEPLOYMENT STEPS
+----------------
+1. Run init_db.sql on your MySQL server (DROP existing tables first if upgrading)
+2. Copy all files to your web server (Apache/Nginx + PHP 8.0+)
+3. Ensure uploads/ folder is writable: chmod 755 uploads/ uploads/docs/ uploads/faces/
+4. For real email: install PHPMailer via Composer and update send_otp_email() in config.php
+5. Change $DB_PASS in config.php if needed
+6. Log in as admin@gmail.com / Admin.123 — change password immediately
+
+PRODUCTION SMTP SETUP (replacing demo OTP)
+-------------------------------------------
+Install PHPMailer:
+  composer require phpmailer/phpmailer
+
+Then replace send_otp_email() in config.php:
+
+  use PHPMailer\PHPMailer\PHPMailer;
+  function send_otp_email(string $to, string $otp): bool {
+    $mail = new PHPMailer(true);
+    $mail->isSMTP();
+    $mail->Host       = 'smtp.gmail.com';
+    $mail->SMTPAuth   = true;
+    $mail->Username   = 'your@gmail.com';
+    $mail->Password   = 'your-app-password';
+    $mail->SMTPSecure = 'tls';
+    $mail->Port       = 587;
+    $mail->setFrom('your@gmail.com', 'BayanihanHub');
+    $mail->addAddress($to);
+    $mail->Subject = 'BayanihanHub — Email Verification Code';
+    $mail->Body    = "Your 6-digit code: $otp\n\nExpires in 5 minutes.";
+    return $mail->send();
+  }
+
+SECURITY NOTES
+--------------
+- Passwords hashed with bcrypt (PASSWORD_BCRYPT)
+- CSRF tokens on all POST forms
+- File uploads: type + extension + size validated
+- Admin routes protected by require_admin()
+- Resident routes protected by require_login() + role check
+- SQL injection prevented via PDO prepared statements
+
